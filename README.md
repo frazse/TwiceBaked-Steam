@@ -1,6 +1,18 @@
 # TwiceBaked Steam (Linux fork)
 
-**For the experimental native Linux/ArmadaOS companion that runs alongside the original Steam copy of Brotato, see [linux/README.md](linux/README.md).** The original Android project is preserved below.
+A native Qt companion for the original Steam copy of Brotato on Linux, tested on the AYN Thor Max running ArmadaOS in Game Mode. Version 0.2.0 adds a responsive bottom-screen dashboard with live health, weapon icons and ranks, and stats. The game continues to launch through Steam; no Android runtime or separate Steam account login is needed.
+
+## Install on ArmadaOS (Steam version)
+
+1. Download the `TwiceBaked-Steam-linux-aarch64` artifact from the [Linux Companion workflow](https://github.com/frazse/TwiceBaked-Steam/actions/workflows/linux-companion.yml) (choose the latest successful build). The [tested v0.2.0 build](https://github.com/frazse/TwiceBaked-Steam/actions/runs/50654042096) is also available while its artifacts have not expired.
+2. Follow the [complete Linux installation and upgrade guide](linux/README.md#install-on-armadaos), including the Workshop mod installation and Steam launch options.
+3. Enable the second screen in Armada Control and launch Brotato normally through Steam.
+
+See the [Linux guide](linux/README.md) for troubleshooting, uninstallation and building from source. Steam Cloud and achievements have not yet been independently verified with the mod.
+
+---
+
+The original Android project is preserved below. Its APK installation instructions do **not** apply to ArmadaOS.
 
 # TwiceBaked
 

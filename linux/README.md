@@ -2,11 +2,19 @@
 
 Run the original Steam copy of Brotato (AppID 1942280) with a read-only second-screen dashboard on ArmadaOS. This is a separate implementation in the TwiceBaked fork; the Android application is unchanged. The source of the telemetry logic is the original MIT-licensed TwiceBaked project by minic00pers and contributors. See the repository LICENSE.
 
-**Status:** experimental. Version 0.1.1 displayed live game telemetry on a physical AYN Thor running ArmadaOS. Version 0.2.0 adds responsive layout and icon transport; those changes still need an on-device check. Steam Cloud and achievements require separate verification. Player one only. UI scales with the window and shows weapon tiers, weapon icons and primary stat icons from the installed game. The icons are sent in-memory via local PNG packets. No game files or downloaded assets are included.
+**Status:** experimental. Version 0.1.1 displayed live game telemetry on a physical AYN Thor running ArmadaOS. Version 0.2.0's new dashboard was successfully tried on an AYN Thor Max in ArmadaOS Game Mode. Steam Cloud and achievements require separate verification. Player one only. UI scales with the window and shows weapon tiers, weapon icons and primary stat icons from the installed game. The icons are sent in-memory via local PNG packets. No game files or downloaded assets are included.
 
 ## Install on ArmadaOS
 
-1. Download the ARM64 (`aarch64`) tarball from the Linux Companion GitHub Actions run (or a tagged Linux release when available). Extract to e.g. `~/Games/TwiceBaked-Steam`. The package uses the host Qt 6 Widgets and Network libraries/platform plugin; KDE on ArmadaOS is expected to provide them, but check `ldd bin/twicebaked-panel` for any missing libraries.
+1. Close Brotato. Download `TwiceBaked-Steam-linux-aarch64` from the [latest successful Linux Companion workflow run](https://github.com/frazse/TwiceBaked-Steam/actions/workflows/linux-companion.yml). The [tested v0.2.0 build](https://github.com/frazse/TwiceBaked-Steam/actions/runs/50654042096) is available until its artifacts expire. GitHub may require you to sign in to download artifacts. Save the ZIP to your home directory (adjust the filename if your browser renames it), then run:
+
+       mkdir -p ~/Games/TwiceBaked-Steam
+       cd ~/Games/TwiceBaked-Steam
+       unzip -o ~/TwiceBaked-Steam-linux-aarch64.zip
+       tar -xzf TwiceBaked-Steam-linux-aarch64.tar.gz
+       ldd bin/twicebaked-panel | grep 'not found'
+
+   The final command should print nothing. The package uses the host Qt 6 Widgets and Network libraries/platform plugin; KDE on ArmadaOS is expected to provide them.
 2. In Steam, subscribe to Brotato's **[Modders] mode** placeholder Workshop item (ID [3369699033](https://steamcommunity.com/sharedfiles/filedetails/?id=3369699033)). Let Steam download it. This is the documented local-development workaround for recent Brotato versions that accept only Workshop mods ([reference](https://multiworld.gg/tutorial/Brotato/setup_en)). It is not a permanent public Workshop installation.
 3. Close Brotato. Locate the existing placeholder folder under the Steam library that contains Brotato: `steamapps/workshop/content/1942280/3369699033`. Copy the supplied companion ZIP into it without extracting or deleting anything else. For example, on a standard installation:
 
@@ -16,10 +24,18 @@ Run the original Steam copy of Brotato (AppID 1942280) with a read-only second-s
    If Steam installs to another disk, use that library's path. If your Steam client removes the ZIP during Workshop updates, copy it back while the game is closed.
 4. In Brotato > Properties > General > Launch Options, set (use your actual absolute path):
 
-       /var/home/armada/Games/TwiceBaked-Steam/launch.sh %command%
+       /var/home/armada/Games/TwiceBaked-Steam/launch.sh /usr/libexec/armada/armada-game-launch %command%
 
-   Preserve any existing game launch wrapper before `%command%` (for example `/usr/libexec/armada/armada-game-launch`), and any game arguments after `%command%`. Keep your normal Steam compatibility settings.
+   This is the tested ArmadaOS example when the launch option already contains `/usr/libexec/armada/armada-game-launch %command%`. Keep any existing wrapper and arguments intact; prepend only the companion's `launch.sh` path. If nothing was present, use `/var/home/armada/Games/TwiceBaked-Steam/launch.sh %command%`. Keep your normal Steam compatibility settings.
 5. Enable the bottom screen in Gaming Mode and start Brotato from its existing Steam entry. Start a run. The panel should switch from Waiting for Brotato to live data. The touch tabs switch the dashboard view only; this version does not send game commands.
+
+## Upgrading
+
+Close Brotato and repeat steps 1 and 3 with the new artifact; extract over the existing installation and replace the companion mod ZIP. The launch options stay the same.
+
+## Troubleshooting
+
+If the installer says `Invalid archive or placeholder Workshop folder`, confirm the Workshop subscription has finished downloading and check the game library path. Do not overwrite another mod's folder.
 
 If the panel does not connect, check the game log for `TwiceBaked Steam: telemetry enabled`. Confirm the mod ZIP is in the subscribed placeholder folder and the launch wrapper is active. The panel defaults to Qt XCB and claims the Gamescope bottom layer; its diagnostics are in `~/.local/state/twicebaked-steam/panel.log`. If the panel fails to launch check host Qt libraries and whether `armada-run-bottom --defaults -- true` succeeds in your gaming session. For desktop smoke testing set `TWICEBAKED_DESKTOP=1` before the wrapper.
 

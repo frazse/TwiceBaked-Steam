@@ -19,6 +19,13 @@
 #include <QUdpSocket>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QPainter>
+#include <QMouseEvent>
+#include <QImageReader>
+#include <QBuffer>
+#include <QHash>
+#include <QFontMetricsF>
+#include <QImage>
 #include <QGuiApplication>
 #include "bottom_claim.h"
 #include <algorithm>
@@ -35,131 +42,195 @@ static QJsonObject decode(const QByteArray &packet, const QString &token) {
     return o;
 }
 
-static QLabel *label(const QString &text = {}, const QString &style = {}) {
-    auto *l = new QLabel(text);
-    l->setTextFormat(Qt::PlainText);
-    if (!style.isEmpty()) l->setStyleSheet(style);
-    return l;
-}
-static QString color(const QString &input) {
+static QColor color(const QString &input, const QColor &fallback = QColor("#e6e9ef")) {
     const auto c = QColor("#" + input);
-    return c.isValid() && input.size() == 6 ? c.name() : QString("#e6e9ef");
+    return c.isValid() && input.size() == 6 ? c : fallback;
+}
+static QImage readIcon(const QJsonObject &obj) {
+    auto encoded=obj.value("png").toString().toLatin1();
+    if(encoded.isEmpty() || encoded.size()>45000) return {};
+    QByteArray bytes=QByteArray::fromBase64(encoded);
+    QBuffer buffer(&bytes); buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer,"PNG");
+    auto size=reader.size();
+    if(!size.isValid() || size.width()>64 || size.height()>64) return {};
+    return reader.read();
 }
 
 class Panel final : public QWidget {
 public:
     Panel(quint16 port, QString token) : token_(std::move(token)) {
         setWindowTitle("TwiceBaked Steam");
-        resize(640, 480);
-        setStyleSheet("QWidget { background:#151922;color:#e6e9ef;font-family:sans-serif;font-size:15px; }"
-                      "QPushButton { background:#2b3240;border:1px solid #495268;border-radius:6px;padding:7px; }"
-                      "QPushButton:checked { background:#346671;border-color:#76d3df; }"
-                      "QProgressBar { background:#2b3240;border:0;border-radius:5px;height:12px; }"
-                      "QProgressBar::chunk { background:#56c5a1;border-radius:5px; }");
-        auto *root = new QVBoxLayout(this);
-        root->setContentsMargins(12, 9, 12, 9);
-        root->setSpacing(6);
-        auto *header = new QHBoxLayout;
-        status_ = label("Waiting for Brotato", "color:#94a1b6;font-size:13px;");
-        wave_ = label("TWICEBAKED", "font-size:20px;font-weight:bold;");
-        header->addWidget(wave_); header->addStretch(); header->addWidget(status_);
-        root->addLayout(header);
-        hp_ = label("Health —");
-        bar_ = new QProgressBar; bar_->setTextVisible(false); bar_->setRange(0, 100);
-        root->addWidget(hp_); root->addWidget(bar_);
-        weapons_ = label("Weapons —", "color:#a8b6c8;font-size:14px;");
-        weapons_->setWordWrap(true); root->addWidget(weapons_);
-        auto *tabs = new QHBoxLayout;
-        primary_ = new QPushButton("Primary"); secondary_ = new QPushButton("Secondary");
-        primary_->setCheckable(true); secondary_->setCheckable(true); primary_->setChecked(true);
-        primary_->setFocusPolicy(Qt::NoFocus); secondary_->setFocusPolicy(Qt::NoFocus);
-        tabs->addWidget(primary_); tabs->addWidget(secondary_); root->addLayout(tabs);
-        auto *stats = new QGridLayout;
-        stats->setHorizontalSpacing(14); stats->setVerticalSpacing(3);
-        for (int col=0; col<2; ++col) {
-            stats->setColumnStretch(col*2, 1);
-            for (int row=0; row<12; ++row) {
-                auto *name = label({}, "font-size:14px;");
-                auto *value = label({}, "font-size:14px;font-weight:bold;");
-                value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-                names_[col][row]=name; values_[col][row]=value;
-                stats->addWidget(name,row,col*2); stats->addWidget(value,row,col*2+1);
-            }
-        }
-        root->addLayout(stats); root->addStretch(1);
-        connect(primary_, &QPushButton::clicked, this, [this]{ secondaryMode_=false; render(); });
-        connect(secondary_, &QPushButton::clicked, this, [this]{ secondaryMode_=true; render(); });
-        if (!sock_.bind(QHostAddress::LocalHost, port, QUdpSocket::DontShareAddress)) {
-            status_->setText("Port unavailable"); std::fprintf(stderr,"Could not bind telemetry port\n");
-        } else {
-            connect(&sock_, &QUdpSocket::readyRead, this, [this]{
-                while(sock_.hasPendingDatagrams()) {
-                    auto len=sock_.pendingDatagramSize();
-                    if (len<=0 || len>60000) { char discard; sock_.readDatagram(&discard,1); continue; }
-                    QByteArray data(int(len), '\0');
-                    QHostAddress sender;
-                    auto n=sock_.readDatagram(data.data(), data.size(), &sender);
-                    if (n!=data.size() || !sender.isLoopback()) continue;
-                    auto parsed=decode(data,token_);
-                    if (!parsed.isEmpty()) { state_=parsed; age_.restart(); render(); }
+        resize(640, 640);
+        setMinimumSize(320,320);
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        if (!sock_.bind(QHostAddress::LocalHost, port, QUdpSocket::DontShareAddress))
+            std::fprintf(stderr,"Could not bind telemetry port\n");
+        else connect(&sock_, &QUdpSocket::readyRead, this, [this]{
+            bool changed=false;
+            while(sock_.hasPendingDatagrams()) {
+                auto len=sock_.pendingDatagramSize();
+                if (len<=0 || len>60000) { char discard; sock_.readDatagram(&discard,1); continue; }
+                QByteArray data(int(len), '\0');
+                QHostAddress sender;
+                auto n=sock_.readDatagram(data.data(), data.size(), &sender);
+                if (n!=data.size() || !sender.isLoopback()) continue;
+                auto parsed=decode(data,token_);
+                if (parsed.isEmpty()) continue;
+                if(parsed.value("scene").toString()=="icon") {
+                    auto id=parsed.value("id").toString();
+                    auto img=readIcon(parsed);
+                    if(id.isEmpty() || id.size()>32 || img.isNull()) continue;
+                    if(icons_.size()>=512 && !icons_.contains(id)) icons_.clear();
+                    icons_.insert(id,img);
+                    changed=true;
+                } else {
+                    if(!age_.isValid()) std::fprintf(stderr,"Connected to Brotato telemetry\n");
+                    state_=parsed; age_.restart(); changed=true;
                 }
-            });
-        }
+            }
+            if(changed) update();
+        });
         auto *timer = new QTimer(this);
         connect(timer, &QTimer::timeout, this, [this]{
             if (age_.isValid() && age_.elapsed()>2500) {
-                state_={}; age_.invalidate(); render();
+                state_={}; age_.invalidate(); update();
             }
         });
         timer->start(300);
-        render();
     }
 
-private:
-    void render() {
-        primary_->setChecked(!secondaryMode_); secondary_->setChecked(secondaryMode_);
+protected:
+    void mousePressEvent(QMouseEvent *e) override {
+        if(e->button()!=Qt::LeftButton) return;
+        auto at=e->position()/scale();
+        if(primaryTab_.contains(at)) {secondaryMode_=false;update();e->accept();}
+        else if(secondaryTab_.contains(at)) {secondaryMode_=true;update();e->accept();}
+        else QWidget::mousePressEvent(e);
+    }
+
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.fillRect(rect(),QColor("#121722"));
+        p.setRenderHint(QPainter::Antialiasing,true);
+        const qreal factor=scale();
+        p.scale(factor,factor);
+        const qreal w=width()/factor,h=height()/factor;
+        const qreal margin=18, inner=w-2*margin;
+        const QColor muted("#a6b0c5"), bright("#f0f3f8");
         auto scene=state_.value("scene").toString();
         bool live=!state_.isEmpty();
-        status_->setText(!live ? (sock_.state()==QAbstractSocket::BoundState ? "Waiting for Brotato" : "Port unavailable")
-                               : state_.value("paused").toBool() ? "Paused" : scene=="shop" ? "Shop" : scene=="run" ? "Live" : "Connected");
+        auto status=!live ? (sock_.state()==QAbstractSocket::BoundState ? "Waiting for Brotato" : "Port unavailable")
+                           : state_.value("paused").toBool() ? "Paused" : scene=="shop" ? "Shop" : scene=="run" ? "Live" : "Connected";
         auto wave=state_.value("wave_label").toString("TWICEBAKED");
         int secs=state_.value("wave_time_left").toInt(-1);
         if(secs>=0) wave += QString("  ·  %1s").arg(secs);
-        wave_->setText(wave);
+        text(p,QRectF(margin,10,inner*.61,42),wave,27,bright,true);
+        text(p,QRectF(margin+inner*.61,10,inner*.39,42),status,17,muted,false,Qt::AlignRight);
         bool hasHealth=state_.contains("hp") && state_.value("hp_bar").toBool(true);
         int hp=std::max(0,state_.value("hp").toInt()), maxHp=std::max(0,state_.value("max_hp").toInt());
         auto shields=state_.value("shields").toInt();
-        hp_->setText(hasHealth ? QString("HP  %1 / %2%3").arg(hp).arg(maxHp).arg(shields>0 ? QString("   Shields %1").arg(shields) : QString()) : QString("Health —"));
-        bar_->setValue(hasHealth && maxHp>0 ? int(std::clamp(double(hp)/maxHp,0.0,1.0)*100) : 0);
-        bar_->setVisible(hasHealth);
-        QStringList weapons;
-        for(auto w : state_.value("weapons").toArray()) {
-            auto obj=w.toObject();
-            auto text=obj.value("label").toString("Weapon");
-            weapons.append(QString("%1 [%2]").arg(text).arg(obj.value("tier").toInt()+1));
+        text(p,QRectF(margin,52,inner,29),hasHealth
+             ? QString("HP  %1 / %2%3").arg(hp).arg(maxHp).arg(shields>0 ? QString("     Shields %1").arg(shields) : QString())
+             : QString("Health —"),20,bright,true);
+        card(p,QRectF(margin,86,inner,14),QColor("#303849"),7);
+        if(hasHealth && maxHp>0) {
+            qreal fraction=std::clamp(double(hp)/maxHp,0.0,1.0);
+            if(fraction>0) card(p,QRectF(margin,86,inner*fraction,14),shields>0?QColor("#b28cf3"):QColor("#54c9a7"),7);
         }
-        weapons_->setText(weapons.isEmpty() ? "Weapons —" : "Weapons: "+weapons.join("  ·  "));
-        auto columns=state_.value(secondaryMode_ ? "secondary" : "primary").toArray();
+        QJsonArray weapons=state_.value("weapons").toArray();
+        auto count=state_.value("weapon_count").toInt(weapons.size());
+        auto slots=state_.value("weapon_slots").toInt(6);
+        text(p,QRectF(margin,108,inner,30),QString("Weapons  %1 / %2").arg(count).arg(slots),19,bright,true);
+        constexpr int visible=6;
+        qreal gap=8, cell=(inner-(visible-1)*gap)/visible;
+        for(int i=0;i<visible;++i) {
+            QRectF r(margin+i*(cell+gap),142,cell,104);
+            auto weapon=i<weapons.size()?weapons.at(i).toObject():QJsonObject{};
+            int tier=weapon.value("tier").toInt(0);
+            static const QColor colors[]={QColor("#8792a8"),QColor("#559ade"),QColor("#be70e8"),QColor("#f37470")};
+            QColor tierColor=color(weapon.value("color").toString(),colors[std::clamp(tier,0,3)]);
+            QColor bg=weapon.isEmpty()?QColor("#1a202d"):tierColor.darker(350);
+            card(p,r,bg,9,weapon.isEmpty()?QColor("#2b3445"):tierColor);
+            if(weapon.isEmpty()) {
+                text(p,r,QString("—"),21,muted,false,Qt::AlignHCenter);
+                continue;
+            }
+            auto image=icons_.value(weapon.value("icon").toString());
+            if(!image.isNull()) drawIcon(p,image,QRectF(r.x()+9,r.y()+5,r.width()-18,57));
+            else text(p,QRectF(r.x()+4,r.y()+5,r.width()-8,57),weapon.value("label").toString("Weapon"),17,bright,true,Qt::AlignHCenter);
+            static const char *ranks[]={"I","II","III","IV"};
+            QString rank=tier>=0 && tier<4?QString::fromLatin1(ranks[tier]):QString::number(tier+1);
+            text(p,QRectF(r.x()+3,r.y()+63,r.width()-6,24),rank,20,tierColor.lighter(145),true,Qt::AlignHCenter);
+            if(!image.isNull()) text(p,QRectF(r.x()+3,r.y()+85,r.width()-6,17),weapon.value("label").toString(),12,bright,false,Qt::AlignHCenter);
+        }
+        primaryTab_=QRectF(margin,259,(inner-10)/2,42);
+        secondaryTab_=QRectF(primaryTab_.right()+10,259,(inner-10)/2,42);
+        const QColor active("#28636a"), idle("#263040");
+        card(p,primaryTab_,secondaryMode_?idle:active,7);
+        card(p,secondaryTab_,secondaryMode_?active:idle,7);
+        text(p,primaryTab_,"Primary",21,bright,true,Qt::AlignHCenter);
+        text(p,secondaryTab_,"Secondary",21,bright,true,Qt::AlignHCenter);
+        auto columns=state_.value(secondaryMode_?"secondary":"primary").toArray();
+        QJsonArray rows[2];
         for(int col=0;col<2;++col) {
-            QJsonArray rows;
-            if(col<columns.size()) rows=columns.at(col).toArray();
+            if(col<columns.size()) rows[col]=columns.at(col).toArray();
             if(!secondaryMode_) {
-                auto extra=state_.value(col==0 ? "evolution" : "curse");
-                if(extra.isObject()) rows.prepend(extra);
-            }
-            for(int row=0;row<12;++row) {
-                bool present=row<rows.size() && rows.at(row).isObject();
-                auto obj=present ? rows.at(row).toObject() : QJsonObject{};
-                names_[col][row]->setVisible(present); values_[col][row]->setVisible(present);
-                names_[col][row]->setText(obj.value("label").toString());
-                values_[col][row]->setText(obj.value("value").toString());
-                values_[col][row]->setStyleSheet("font-size:14px;font-weight:bold;color:"+color(obj.value("color").toString()));
+                auto extra=state_.value(col==0?"evolution":"curse");
+                if(extra.isObject()) rows[col].prepend(extra);
             }
         }
+        int totalRows=std::clamp(int(std::max(rows[0].size(),rows[1].size())),1,12);
+        qreal rowH=(h-321-margin)/totalRows;
+        qreal colW=(inner-12)/2;
+        for(int col=0;col<2;++col) {
+            qreal x=margin+col*(colW+12);
+            for(int i=0;i<totalRows;++i) {
+                QRectF r(x,315+i*rowH,colW,rowH-4);
+                if(i>=rows[col].size()) continue;
+                auto item=rows[col].at(i).toObject();
+                card(p,r,i%2?QColor("#1b2331"):QColor("#202a39"),5);
+                qreal iconSize=std::min(qreal(27),r.height()-6);
+                auto image=icons_.value(item.value("icon").toString());
+                qreal nameX=r.x()+8;
+                if(!image.isNull() && iconSize>0) {
+                    drawIcon(p,image,QRectF(nameX,r.center().y()-iconSize/2,iconSize,iconSize));
+                    nameX+=iconSize+5;
+                }
+                qreal fontSize=std::clamp(rowH*.55, qreal(15),qreal(21));
+                qreal valWidth=std::min(qreal(87),colW*.32);
+                text(p,QRectF(nameX,r.y(),std::max(qreal(0),r.right()-valWidth-nameX),r.height()),
+                     item.value("label").toString(),fontSize,bright,false);
+                text(p,QRectF(r.right()-valWidth,r.y(),valWidth-8,r.height()),item.value("value").toString(),
+                     fontSize,color(item.value("color").toString()),true,Qt::AlignRight);
+            }
+        }
+        if(rows[0].isEmpty() && rows[1].isEmpty())
+            text(p,QRectF(margin,320,inner,h-340),live?"Start a run to see your stats":"Waiting for the Brotato mod",24,muted,false,Qt::AlignHCenter);
+    }
+
+private:
+    qreal scale() const { return std::max(qreal(.1),std::min(width()/640.0,height()/640.0)); }
+    static void card(QPainter &p,const QRectF &r,const QColor &fill,qreal radius,const QColor &border=Qt::transparent) {
+        p.setBrush(fill); p.setPen(border==Qt::transparent?QPen(Qt::NoPen):QPen(border,1.8));
+        p.drawRoundedRect(r,radius,radius);
+    }
+    static void text(QPainter &p,const QRectF &r,const QString &t,qreal px,const QColor &c,bool bold,Qt::Alignment horizontal=Qt::AlignLeft) {
+        if(r.width()<=0 || r.height()<=0) return;
+        QFont font=p.font(); font.setPixelSize(std::max(1,int(px))); font.setBold(bold);
+        p.setFont(font); p.setPen(c);
+        QString fit=QFontMetricsF(font).elidedText(t,Qt::ElideRight,int(r.width()));
+        p.drawText(r,horizontal|Qt::AlignVCenter,fit);
+    }
+    static void drawIcon(QPainter &p,const QImage &image,const QRectF &area) {
+        if(image.isNull()) return;
+        QSizeF size=image.size(); size.scale(area.size(),Qt::KeepAspectRatio);
+        QRectF target(area.center()-QPointF(size.width()/2,size.height()/2),size);
+        p.setRenderHint(QPainter::SmoothPixmapTransform,false);
+        p.drawImage(target,image);
     }
     QString token_; QUdpSocket sock_; QElapsedTimer age_; QJsonObject state_;
-    QLabel *status_, *wave_, *hp_, *weapons_, *names_[2][12], *values_[2][12];
-    QProgressBar *bar_; QPushButton *primary_,*secondary_; bool secondaryMode_=false;
+    QHash<QString,QImage> icons_; QRectF primaryTab_,secondaryTab_; bool secondaryMode_=false;
 };
 
 int main(int argc,char **argv) {
@@ -172,6 +243,16 @@ int main(int argc,char **argv) {
     parser.process(app);
     if(parser.isSet("self-test")) {
         const QString token="test";
+        QImage sample(2,2,QImage::Format_ARGB32);
+        sample.fill(QColor("#00ff00"));
+        QByteArray bytes;
+        QBuffer buffer(&bytes);
+        if(!buffer.open(QIODevice::WriteOnly) || !sample.save(&buffer,"PNG")) return 1;
+        QJsonObject icon{{"png",QString::fromLatin1(bytes.toBase64())}};
+        if(readIcon(icon).size()!=sample.size() || !readIcon(QJsonObject{{"png","garbage"}}).isNull()) return 1;
+        Panel preview(0,token);
+        preview.resize(1240,1080);
+        if(preview.grab().isNull()) return 1;
         return decode(R"({"v":1,"scene":"run","token":"test"})",token).isEmpty()
             || !decode(R"({"v":1,"scene":"run","token":"wrong"})",token).isEmpty()
             || !decode("garbage",token).isEmpty()

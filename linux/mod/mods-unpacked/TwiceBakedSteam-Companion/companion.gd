@@ -5,7 +5,8 @@ extends Node
 # Lookups still go through _get_or()/_call_or() so a future game update shows a blank
 # field instead of crashing the game.
 #
-# No game assets or save data are exported by this Linux variant.
+# Icons are read from the installed game at runtime and sent in memory over loopback.
+# No game assets are bundled, written to disk, or uploaded.
 
 const PUSH_INTERVAL := 0.25
 const PROTOCOL_VERSION := 1
@@ -15,6 +16,8 @@ var _udp := PacketPeerUDP.new()
 var _token := ""
 var _accum := 0.0
 var _was_in_combat := false
+var _icon_cache := {}
+var _icon_sent := {}
 
 func _ready() -> void:
 	pause_mode = Node.PAUSE_MODE_PROCESS
@@ -137,6 +140,7 @@ func _add_weapons(state: Dictionary, run_data, p: int) -> void:
 		var tier = _get_or(w, "tier", 0)
 		shown.append({
 			"label": tr(str(_get_or(w, "name", _get_or(w, "my_id", "Weapon")))),
+			"icon": _send_icon(_get_or(w, "icon", _get_or(w, "small_icon", null)), str(_get_or(w, "my_id", ""))),
 			"tier": tier,
 			"color": _tier_color(tier),
 		})
@@ -233,6 +237,7 @@ func _primary_stat(key: String, p: int) -> Dictionary:
 	var color := _value_color(v, false)
 	var out := {"label": tr(key), "value": text}
 	if stat:
+		out["icon"] = _send_icon(_get_or(stat, "small_icon", null), key.to_lower())
 		var over: Color = _get_or(stat, "color_override", Color.black)
 		var neg: Color = _get_or(stat, "negative_color_override", Color.black)
 		if over != Color.black and _get_or(stat, "has_negative_color_override", false):
@@ -276,6 +281,43 @@ func _value_color(v: float, reverse: bool) -> String:
 	if (v < 0 and not reverse) or (v > 0 and reverse):
 		return Color(settings.get("color_negative", "ff0000")).to_html(false)
 	return "ffffff"
+
+# Send compact, independent icon packets before state packets. Repeat every few
+# seconds so a restarted panel or dropped UDP packet can recover. Cache PNG
+# bytes in memory, not in user:// (which may be included in Steam Cloud).
+func _send_icon(tex, fallback_id: String) -> String:
+	if not (tex is Texture):
+		return ""
+	var id: String = tex.resource_path if tex.resource_path != "" else fallback_id
+	if id.empty():
+		return ""
+	var key := "%x" % hash(id)
+	if not _icon_cache.has(key):
+		if _icon_cache.size() >= 256:
+			_icon_cache.clear()
+			_icon_sent.clear()
+		var img: Image = tex.get_data()
+		if img == null or img.is_empty():
+			return ""
+		if img.is_compressed():
+			img.decompress()
+		if img.is_compressed():
+			return ""
+		var dims: Vector2 = img.get_size()
+		if dims.x <= 0 or dims.y <= 0:
+			return ""
+		var ratio: float = min(1.0, 64.0 / max(dims.x, dims.y))
+		if ratio < 1.0:
+			img.resize(max(1, int(dims.x * ratio)), max(1, int(dims.y * ratio)), Image.INTERPOLATE_NEAREST)
+		_icon_cache[key] = Marshalls.raw_to_base64(img.save_png_to_buffer())
+	var now := OS.get_ticks_msec()
+	if not _icon_sent.has(key) or now - int(_icon_sent[key]) >= 5000:
+		var message := {"v": PROTOCOL_VERSION, "token": _token, "scene": "icon", "id": key, "png": _icon_cache[key]}
+		var bytes := to_json(message).to_utf8()
+		if bytes.size() <= 60000:
+			_udp.put_packet(bytes)
+			_icon_sent[key] = now
+	return key
 
 # --- defensive helpers ---------------------------------------------------------------
 func _autoload(n: String):

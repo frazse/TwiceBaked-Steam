@@ -2,7 +2,7 @@
 
 Run the original Steam copy of Brotato (AppID 1942280) with a read-only second-screen dashboard on ArmadaOS. This is a separate implementation in the TwiceBaked fork; the Android application is unchanged. The source of the telemetry logic is the original MIT-licensed TwiceBaked project by minic00pers and contributors. See the repository LICENSE.
 
-**Status:** prototype, not yet tested on a physical Thor. Game compatibility, Steam Cloud and achievements require an on-device check. The upstream telemetry was tested against Brotato 1.2.0.6; this adaptation is not yet verified against it. Player one only. UI shows text and weapon tiers rather than exporting game artwork. No game files or downloaded assets are included.
+**Status:** experimental. Version 0.1.1 displayed live game telemetry on a physical AYN Thor running ArmadaOS. Version 0.2.0 adds responsive layout and icon transport; those changes still need an on-device check. Steam Cloud and achievements require separate verification. Player one only. UI scales with the window and shows weapon tiers, weapon icons and primary stat icons from the installed game. The icons are sent in-memory via local PNG packets. No game files or downloaded assets are included.
 
 ## Install on ArmadaOS
 
@@ -18,14 +18,14 @@ Run the original Steam copy of Brotato (AppID 1942280) with a read-only second-s
 
        /var/home/armada/Games/TwiceBaked-Steam/launch.sh %command%
 
-   Preserve any existing game arguments after `%command%`. Keep your normal Steam compatibility settings.
+   Preserve any existing game launch wrapper before `%command%` (for example `/usr/libexec/armada/armada-game-launch`), and any game arguments after `%command%`. Keep your normal Steam compatibility settings.
 5. Enable the bottom screen in Gaming Mode and start Brotato from its existing Steam entry. Start a run. The panel should switch from Waiting for Brotato to live data. The touch tabs switch the dashboard view only; this version does not send game commands.
 
 If the panel does not connect, check the game log for `TwiceBaked Steam: telemetry enabled`. Confirm the mod ZIP is in the subscribed placeholder folder and the launch wrapper is active. The panel defaults to Qt XCB and claims the Gamescope bottom layer; its diagnostics are in `~/.local/state/twicebaked-steam/panel.log`. If the panel fails to launch check host Qt libraries and whether `armada-run-bottom --defaults -- true` succeeds in your gaming session. For desktop smoke testing set `TWICEBAKED_DESKTOP=1` before the wrapper.
 
 ## Saves, rollback and privacy
 
-No Steam session replacement, game executable changes, save copying, Steam API patching or achievement injection. Only the original Steam game writes saves; enable Steam Cloud as usual. While the wrapper is active the mod publishes a player-one snapshot to the panel on a loopback UDP port with a per-launch token. It sends no account details or game artwork and implements no incoming game commands. Confirm Cloud has synced before testing and back up your saves first. Mod loader behavior and Steam achievements themselves remain to be verified.
+No Steam session replacement, game executable changes, save copying, Steam API patching or achievement injection. Upgrading from 0.1.x requires replacing the Workshop companion ZIP as well as the binary. Only the original Steam game writes saves; enable Steam Cloud as usual. While the wrapper is active the mod publishes a player-one snapshot to the panel on a loopback UDP port with a per-launch token. It sends no account details and implements no incoming game commands. Icon images never leave loopback or touch disk. Confirm Cloud has synced before testing and back up your saves first. Mod loader behavior and Steam achievements themselves remain to be verified.
 
 To uninstall, remove the launch option and remove only `TwiceBakedSteam-Companion.zip` from the Workshop placeholder. Remove the extracted Linux companion directory if desired. Neither step deletes saves. The Android fork is unaffected.
 
@@ -48,7 +48,7 @@ In another terminal:
 
     TWICEBAKED_TOKEN=demo python3 linux/scripts/mock.py
 
-The CI matrix builds on x86_64 and native ARM64 runners, tests JSON protocol filtering, and packages the mod and binary. Tagging `linux-v*` publishes release archives after both builds succeed. These binaries dynamically link Qt and are not AppImages; the host ABI and Qt platform plugin still matter.
+The CI matrix builds on x86_64 and native ARM64 runners, tests JSON protocol filtering, PNG decoding and offscreen rendering, and packages the mod and binary. Tagging `linux-v*` publishes release archives after both builds succeed. These binaries dynamically link Qt and are not AppImages; the host ABI and Qt platform plugin still matter.
 
 ## Architecture
 

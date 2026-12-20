@@ -1,0 +1,30 @@
+{
+  "name": "Companion",
+  "namespace": "TwiceBakedSteam",
+  "version_number": "0.1.0",
+  "description": "Read-only localhost telemetry for the TwiceBaked Steam companion; active only when launched with its wrapper.",
+  "website_url": "https://github.com/frazse/TwiceBaked-Steam",
+  "dependencies": [],
+  "extra": {
+    "godot": {
+      "authors": [
+        "TwiceBaked contributors",
+        "TwiceBaked Steam contributors"
+      ],
+      "optional_dependencies": [],
+      "compatible_game_version": [
+        "1.1",
+        "1.2"
+      ],
+      "compatible_mod_loader_version": [
+        "6.0.0"
+      ],
+      "incompatibilities": [],
+      "load_before": [],
+      "tags": [
+        "tool"
+      ],
+      "config_schema": {}
+    }
+  }
+}

@@ -1,3 +1,7 @@
+# TwiceBaked Steam (Linux fork)
+
+**For the experimental native Linux/ArmadaOS companion that runs alongside the original Steam copy of Brotato, see [linux/README.md](linux/README.md).** The original Android project is preserved below.
+
 # TwiceBaked
 
 *Brotato, twice baked: the game's own files, served on a Godot runtime rebuilt for Android.*

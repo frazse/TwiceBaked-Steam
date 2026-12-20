@@ -9,7 +9,14 @@ on:
 permissions:
   contents: read
 jobs:
+  godot-telemetry:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y godot3-server
+      - run: bash linux/tests/godot3.sh
   build:
+    needs: godot-telemetry
     strategy:
       fail-fast: false
       matrix:

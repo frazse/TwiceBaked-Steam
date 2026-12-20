@@ -21,6 +21,7 @@ var _was_in_combat := false
 var _icon_cache := {}
 var _icon_sent := {}
 var _icon_budget := 0
+var _reported_inventory := {}
 
 func _ready() -> void:
 	pause_mode = Node.PAUSE_MODE_PROCESS
@@ -69,9 +70,10 @@ func _snapshot() -> Dictionary:
 	state["wave_label"] = _wave_label(wave)
 	state["wave_time_left"] = _wave_time_left(scene, scene_name)
 	_add_health(state, run_data, scene, scene_name, p)
-	_add_weapons(state, run_data, p)
 	_add_stats(state, p)
-	_add_items(state, run_data, p)
+	# Optional collectors must not prevent the core HUD snapshot.
+	call("_add_weapons", state, run_data, p)
+	call("_add_items", state, run_data, p)
 	return state
 
 func _scene_kind(n: String) -> String:
@@ -137,7 +139,10 @@ func _add_health(state: Dictionary, run_data, scene, scene_name: String, p: int)
 		state["hp_bar"] = not player.uses_materials_as_health()
 
 func _add_weapons(state: Dictionary, run_data, p: int) -> void:
-	var weapons = _call_or(run_data, "get_player_weapons_ref", [p], [])
+	var weapons = _call_or(run_data, "get_player_weapons_ref", [p], null)
+	_report_inventory("weapons", weapons)
+	if not (weapons is Array):
+		return
 	var shown := []
 	for w in weapons:
 		if shown.size() >= MAX_SHOWN_WEAPONS:
@@ -155,9 +160,18 @@ func _add_weapons(state: Dictionary, run_data, p: int) -> void:
 	if keys:
 		state["weapon_slots"] = int(_call_or(run_data, "get_player_effect", [_get_or(keys, "weapon_slot_hash", 0), p], 6))
 
+# Report availability once (or on a change), never log the contents of the inventory.
+func _report_inventory(kind: String, data) -> void:
+	var available: bool = data is Array
+	if _reported_inventory.has(kind) and _reported_inventory[kind] == available:
+		return
+	_reported_inventory[kind] = available
+	print("TwiceBaked Steam: " + kind + " data " + ("available" if available else "unavailable"))
+
 # Owned items, grouped by identity and tier. No game resources are distributed.
 func _add_items(state: Dictionary, run_data, p: int) -> void:
 	var items = _call_or(run_data, "get_player_items_ref", [p], null)
+	_report_inventory("items", items)
 	if not (items is Array):
 		return
 	var shown := []
@@ -171,7 +185,8 @@ func _add_items(state: Dictionary, run_data, p: int) -> void:
 		var tex = _get_or(item, "icon", null)
 		if not (tex is Texture):
 			tex = _get_or(item, "small_icon", null)
-		var key := raw_id + ":" + str(tier) + ":" + (tex.resource_path if tex is Texture else "")
+		var texture_path: String = tex.resource_path if tex is Texture else ""
+		var key: String = raw_id + ":" + str(tier) + ":" + texture_path
 		if indices.has(key):
 			var entry: Dictionary = shown[int(indices[key])]
 			entry["count"] = int(entry["count"]) + 1

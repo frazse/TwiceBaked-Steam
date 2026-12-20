@@ -140,8 +140,8 @@ protected:
         }
         QJsonArray weapons=state_.value("weapons").toArray();
         auto count=state_.value("weapon_count").toInt(weapons.size());
-        auto slots=state_.value("weapon_slots").toInt(6);
-        text(p,QRectF(margin,108,inner,30),QString("Weapons  %1 / %2").arg(count).arg(slots),19,bright,true);
+        auto weaponSlots=state_.value("weapon_slots").toInt(6);
+        text(p,QRectF(margin,108,inner,30),QString("Weapons  %1 / %2").arg(count).arg(weaponSlots),19,bright,true);
         constexpr int visible=6;
         qreal gap=8, cell=(inner-(visible-1)*gap)/visible;
         for(int i=0;i<visible;++i) {

@@ -19,6 +19,8 @@
 #include <QUdpSocket>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QGuiApplication>
+#include "bottom_claim.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -165,6 +167,7 @@ int main(int argc,char **argv) {
     QCommandLineParser parser; parser.addHelpOption();
     parser.addOption(QCommandLineOption("port","UDP port.","port","19428"));
     parser.addOption(QCommandLineOption("fullscreen","Fill the selected display."));
+    parser.addOption(QCommandLineOption("claim-bottom","Claim Armada Gamescope bottom layer (X11 only)."));
     parser.addOption(QCommandLineOption("self-test","Check telemetry protocol."));
     parser.process(app);
     if(parser.isSet("self-test")) {
@@ -181,5 +184,22 @@ int main(int argc,char **argv) {
     }
     Panel panel(quint16(port),token);
     if(parser.isSet("fullscreen")) panel.showFullScreen(); else panel.show();
+    std::fprintf(stderr, "TwiceBaked panel: platform=%s DISPLAY=%s WAYLAND_DISPLAY=%s port=%d\n",
+        qPrintable(QGuiApplication::platformName()), qPrintable(qEnvironmentVariable("DISPLAY")),
+        qPrintable(qEnvironmentVariable("WAYLAND_DISPLAY")), port);
+    if (parser.isSet("claim-bottom")) {
+        if (QGuiApplication::platformName() == "xcb") {
+            auto *claimTimer = new QTimer(&panel);
+            auto claim = [&panel, claimed=false]() mutable {
+                if (panel.isVisible() && claimBottomWindow(panel.winId())) {
+                    if (!claimed) std::fprintf(stderr,"Claimed bottom screen (window 0x%lx)\n",static_cast<unsigned long>(panel.winId()));
+                    claimed=true;
+                }
+            };
+            // Wait until Qt has mapped the fullscreen X11 window; reclaim periodically.
+            QObject::connect(claimTimer, &QTimer::timeout, &panel, claim);
+            claimTimer->start(1000);
+        } else std::fprintf(stderr,"Bottom-layer claim requires QT_QPA_PLATFORM=xcb\n");
+    }
     return app.exec();
 }

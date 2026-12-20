@@ -16,9 +16,22 @@ export TWICEBAKED_PORT="$(( 20000 + RANDOM % 35000 ))"
 if ! read -r TWICEBAKED_TOKEN </proc/sys/kernel/random/uuid; then exec "$@"; fi
 export TWICEBAKED_TOKEN
 flags=()
-if (( ${#bottom[@]} )); then flags=(--fullscreen); fi
+platform=()
+if (( ${#bottom[@]} )); then
+    flags=(--fullscreen)
+    # XWayland allows the panel to claim Gamescope's bottom layer.
+    # An explicit wayland override is useful for diagnostic testing.
+    platform=("QT_QPA_PLATFORM=${TWICEBAKED_BOTTOM_PLATFORM:-xcb}")
+    if [[ "${TWICEBAKED_BOTTOM_PLATFORM:-xcb}" == xcb ]]; then flags+=(--claim-bottom); fi
+fi
+logdir="${XDG_STATE_HOME:-$HOME/.local/state}/twicebaked-steam"
+if mkdir -p "$logdir"; then
+    log="$logdir/panel.log"
+else
+    log=/dev/null
+fi
 # Use host Qt and avoid inherited Steam/Proton library injection for the native panel.
-"${bottom[@]}" env -u LD_PRELOAD -u LD_LIBRARY_PATH -u QT_QPA_PLATFORM "$panel" --port "$TWICEBAKED_PORT" "${flags[@]}" &
+"${bottom[@]}" env -u LD_PRELOAD -u LD_LIBRARY_PATH -u QT_QPA_PLATFORM "${platform[@]}" "$panel" --port "$TWICEBAKED_PORT" "${flags[@]}" >"$log" 2>&1 &
 panel_pid=$!
 game_pid=
 cleanup() { kill "$panel_pid" 2>/dev/null || :; wait "$panel_pid" 2>/dev/null || :; }

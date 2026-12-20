@@ -17,6 +17,7 @@ chmod +x "$tmp/bin/twicebaked-panel"
 export TESTDIR="$tmp"
 export TWICEBAKED_DESKTOP=1
 export XDG_RUNTIME_DIR="$tmp"
+export XDG_STATE_HOME="$tmp/state"
 bash "$tmp/launch.sh" bash -c '
     for i in {1..50}; do [[ -s "$TESTDIR/token" ]] && break; sleep .1; done
     [[ "$TWICEBAKED_PORT" == "$(cat "$TESTDIR/port")" ]]

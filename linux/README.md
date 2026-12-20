@@ -21,7 +21,7 @@ Run the original Steam copy of Brotato (AppID 1942280) with a read-only second-s
    Preserve any existing game arguments after `%command%`. Keep your normal Steam compatibility settings.
 5. Enable the bottom screen in Gaming Mode and start Brotato from its existing Steam entry. Start a run. The panel should switch from Waiting for Brotato to live data. The touch tabs switch the dashboard view only; this version does not send game commands.
 
-If the panel does not connect, check the game log for `TwiceBaked Steam: telemetry enabled`. Confirm the mod ZIP is in the subscribed placeholder folder and the launch wrapper is active. If the panel fails to launch check host Qt libraries and whether `armada-run-bottom --defaults -- true` succeeds in your gaming session. For desktop smoke testing set `TWICEBAKED_DESKTOP=1` before the wrapper.
+If the panel does not connect, check the game log for `TwiceBaked Steam: telemetry enabled`. Confirm the mod ZIP is in the subscribed placeholder folder and the launch wrapper is active. The panel defaults to Qt XCB and claims the Gamescope bottom layer; its diagnostics are in `~/.local/state/twicebaked-steam/panel.log`. If the panel fails to launch check host Qt libraries and whether `armada-run-bottom --defaults -- true` succeeds in your gaming session. For desktop smoke testing set `TWICEBAKED_DESKTOP=1` before the wrapper.
 
 ## Saves, rollback and privacy
 
@@ -31,7 +31,7 @@ To uninstall, remove the launch option and remove only `TwiceBakedSteam-Companio
 
 ## Build and test
 
-Install CMake, a C++17 compiler, Qt 6 development packages (Widgets and Network), zip and Python 3 for the mock sender. Example on Ubuntu 24.04: `sudo apt install cmake g++ qt6-base-dev zip python3`.
+Install CMake, a C++17 compiler, Qt 6 development packages (Widgets and Network), X11 development headers, zip and Python 3 for the mock sender. Example on Ubuntu 24.04: `sudo apt install cmake g++ qt6-base-dev libx11-dev zip python3`.
 
 From the repository root:
 

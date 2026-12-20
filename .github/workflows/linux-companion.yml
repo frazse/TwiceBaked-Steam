@@ -21,11 +21,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y cmake g++ qt6-base-dev zip
+      - run: sudo apt-get update && sudo apt-get install -y cmake g++ qt6-base-dev libx11-dev xvfb x11-utils zip
       - run: cmake -S linux -B linux/build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build linux/build --parallel 2
       - run: ctest --test-dir linux/build --output-on-failure
       - run: bash linux/tests/wrapper.sh
+      - run: xvfb-run -a bash linux/tests/claim.sh linux/build/twicebaked-panel
       - run: bash linux/scripts/package.sh linux/build linux/dist
       - uses: actions/upload-artifact@v4
         with:

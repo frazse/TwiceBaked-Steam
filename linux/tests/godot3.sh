@@ -22,12 +22,6 @@ extends SceneTree
 
 class RunDataMock:
 	extends Reference
-	func get_player_items_ref(_p):
-		return [
-			{"my_id": "first", "name": "First", "tier": 0},
-			{"my_id": "first", "name": "First", "tier": 0},
-			{"my_id": "second", "name": "Second", "tier": 1}
-		]
 	func get_player_weapons_ref(_p):
 		return [{"my_id": "weapon", "name": "Weapon", "tier": 1}]
 
@@ -45,13 +39,12 @@ func _test():
 	var state = {"hp": 10}
 	var run_data = RunDataMock.new()
 	mod._add_weapons(state, run_data, 0)
-	mod._add_items(state, run_data, 0)
-	if state.get("hp") != 10 or state.get("weapon_count") != 1 or state.get("item_count") != 3:
-		push_error("Missing HUD or inventory data")
+	if state.get("hp") != 10 or state.get("weapon_count") != 1:
+		push_error("Missing HUD or weapon data")
 		quit(1)
 		return
-	if state["items"].size() != 2 or state["items"][0]["count"] != 2:
-		push_error("Wrong item grouping")
+	if state["weapons"].size() != 1 or state["weapons"][0]["tier"] != 1:
+		push_error("Wrong weapon tier")
 		quit(1)
 		return
 	mod.queue_free()

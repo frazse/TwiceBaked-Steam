@@ -100,12 +100,28 @@ public:
         timer->start(300);
     }
 
+    bool testInventory(const QImage &sample) {
+        QJsonArray items;
+        for(int i=0;i<30;++i)
+            items.append(QJsonObject{{"label",QString("Item %1").arg(i)},{"icon","sample"},{"tier",i%4},{"count",2}});
+        state_.insert("items",items);
+        state_.insert("item_count",60);
+        icons_.insert("sample",sample);
+        viewMode_=2;
+        if(grab().isNull() || nextPage_.isEmpty()) return false;
+        itemPage_=1;
+        return !grab().isNull() && !previousPage_.isEmpty() && nextPage_.isEmpty();
+    }
+
 protected:
     void mousePressEvent(QMouseEvent *e) override {
         if(e->button()!=Qt::LeftButton) return;
         auto at=e->position()/scale();
-        if(primaryTab_.contains(at)) {secondaryMode_=false;update();e->accept();}
-        else if(secondaryTab_.contains(at)) {secondaryMode_=true;update();e->accept();}
+        if(primaryTab_.contains(at)) {viewMode_=0;update();e->accept();}
+        else if(secondaryTab_.contains(at)) {viewMode_=1;update();e->accept();}
+        else if(itemTab_.contains(at)) {viewMode_=2;update();e->accept();}
+        else if(viewMode_==2 && previousPage_.contains(at)) {--itemPage_;update();e->accept();}
+        else if(viewMode_==2 && nextPage_.contains(at)) {++itemPage_;update();e->accept();}
         else QWidget::mousePressEvent(e);
     }
 
@@ -164,18 +180,23 @@ protected:
             text(p,QRectF(r.x()+3,r.y()+63,r.width()-6,24),rank,20,tierColor.lighter(145),true,Qt::AlignHCenter);
             if(!image.isNull()) text(p,QRectF(r.x()+3,r.y()+85,r.width()-6,17),weapon.value("label").toString(),12,bright,false,Qt::AlignHCenter);
         }
-        primaryTab_=QRectF(margin,259,(inner-10)/2,42);
-        secondaryTab_=QRectF(primaryTab_.right()+10,259,(inner-10)/2,42);
+        primaryTab_=QRectF(margin,259,(inner-20)/3,42);
+        secondaryTab_=QRectF(primaryTab_.right()+10,259,primaryTab_.width(),42);
+        itemTab_=QRectF(secondaryTab_.right()+10,259,primaryTab_.width(),42);
+        previousPage_=nextPage_=QRectF();
         const QColor active("#28636a"), idle("#263040");
-        card(p,primaryTab_,secondaryMode_?idle:active,7);
-        card(p,secondaryTab_,secondaryMode_?active:idle,7);
+        card(p,primaryTab_,viewMode_==0?active:idle,7);
+        card(p,secondaryTab_,viewMode_==1?active:idle,7);
+        card(p,itemTab_,viewMode_==2?active:idle,7);
         text(p,primaryTab_,"Primary",21,bright,true,Qt::AlignHCenter);
         text(p,secondaryTab_,"Secondary",21,bright,true,Qt::AlignHCenter);
-        auto columns=state_.value(secondaryMode_?"secondary":"primary").toArray();
+        text(p,itemTab_,QString("Items %1").arg(state_.value("item_count").toInt()),21,bright,true,Qt::AlignHCenter);
+        if(viewMode_==2) {drawItems(p,margin,inner,h,bright,muted);return;}
+        auto columns=state_.value(viewMode_==1?"secondary":"primary").toArray();
         QJsonArray rows[2];
         for(int col=0;col<2;++col) {
             if(col<columns.size()) rows[col]=columns.at(col).toArray();
-            if(!secondaryMode_) {
+            if(viewMode_==0) {
                 auto extra=state_.value(col==0?"evolution":"curse");
                 if(extra.isObject()) rows[col].prepend(extra);
             }
@@ -210,6 +231,50 @@ protected:
     }
 
 private:
+    void drawItems(QPainter &p,qreal margin,qreal inner,qreal h,const QColor &bright,const QColor &muted) {
+        auto items=state_.value("items").toArray();
+        if(items.isEmpty()) {
+            itemPage_=0;
+            text(p,QRectF(margin,315,inner,h-340),state_.contains("items")?"No items yet":"Waiting for item data",24,muted,false,Qt::AlignHCenter);
+            return;
+        }
+        constexpr int cols=6, rows=4, pageSize=cols*rows;
+        int pages=std::max(1,(int(items.size())+pageSize-1)/pageSize);
+        itemPage_=std::clamp(itemPage_,0,pages-1);
+        const qreal gap=8, top=315, bottom=h-60;
+        const qreal cellW=(inner-(cols-1)*gap)/cols, cellH=(bottom-top-(rows-1)*gap)/rows;
+        static const QColor colors[]={QColor("#8792a8"),QColor("#559ade"),QColor("#be70e8"),QColor("#f37470")};
+        for(int i=0;i<pageSize && itemPage_*pageSize+i<items.size();++i) {
+            auto item=items.at(itemPage_*pageSize+i).toObject();
+            QRectF r(margin+(i%cols)*(cellW+gap),top+(i/cols)*(cellH+gap),cellW,cellH);
+            auto tierColor=color(item.value("color").toString(),colors[std::clamp(item.value("tier").toInt(),0,3)]);
+            card(p,r,tierColor.darker(350),7,tierColor);
+            auto image=icons_.value(item.value("icon").toString());
+            if(!image.isNull()) {
+                drawIcon(p,image,QRectF(r.x()+5,r.y()+4,r.width()-10,r.height()-24));
+                text(p,QRectF(r.x()+3,r.bottom()-20,r.width()-6,18),item.value("label").toString(),13,bright,false,Qt::AlignHCenter);
+            } else {
+                text(p,r.adjusted(4,2,-4,-2),item.value("label").toString(),15,bright,true,Qt::AlignHCenter);
+            }
+            int count=item.value("count").toInt(1);
+            if(count>1) {
+                QRectF badge(r.right()-34,r.y()+3,31,20);
+                card(p,badge,QColor("#131824"),5);
+                text(p,badge,QString("x%1").arg(count),13,bright,true,Qt::AlignHCenter);
+            }
+        }
+        if(pages>1) {
+            QRectF prev(margin,h-49,inner*.28,35), next(margin+inner*.72,h-49,inner*.28,35);
+            card(p,prev,QColor("#263040"),6);card(p,next,QColor("#263040"),6);
+            text(p,prev,"Previous",17,itemPage_>0?bright:muted,true,Qt::AlignHCenter);
+            text(p,next,"Next",17,itemPage_+1<pages?bright:muted,true,Qt::AlignHCenter);
+            if(itemPage_>0) previousPage_=prev;
+            if(itemPage_+1<pages) nextPage_=next;
+            text(p,QRectF(prev.right(),h-49,inner*.44,35),QString("%1 / %2").arg(itemPage_+1).arg(pages),18,bright,true,Qt::AlignHCenter);
+        }
+        if(state_.value("items_truncated").toBool())
+            text(p,QRectF(margin,bottom-1,inner,13),"Inventory display limited",12,muted,false,Qt::AlignHCenter);
+    }
     qreal scale() const { return std::max(qreal(.1),std::min(width()/640.0,height()/640.0)); }
     static void card(QPainter &p,const QRectF &r,const QColor &fill,qreal radius,const QColor &border=Qt::transparent) {
         p.setBrush(fill); p.setPen(border==Qt::transparent?QPen(Qt::NoPen):QPen(border,1.8));
@@ -230,7 +295,7 @@ private:
         p.drawImage(target,image);
     }
     QString token_; QUdpSocket sock_; QElapsedTimer age_; QJsonObject state_;
-    QHash<QString,QImage> icons_; QRectF primaryTab_,secondaryTab_; bool secondaryMode_=false;
+    QHash<QString,QImage> icons_; QRectF primaryTab_,secondaryTab_,itemTab_,previousPage_,nextPage_; int viewMode_=0,itemPage_=0;
 };
 
 int main(int argc,char **argv) {
@@ -252,7 +317,7 @@ int main(int argc,char **argv) {
         if(readIcon(icon).size()!=sample.size() || !readIcon(QJsonObject{{"png","garbage"}}).isNull()) return 1;
         Panel preview(0,token);
         preview.resize(1240,1080);
-        if(preview.grab().isNull()) return 1;
+        if(preview.grab().isNull() || !preview.testInventory(sample)) return 1;
         return decode(R"({"v":1,"scene":"run","token":"test"})",token).isEmpty()
             || !decode(R"({"v":1,"scene":"run","token":"wrong"})",token).isEmpty()
             || !decode("garbage",token).isEmpty()

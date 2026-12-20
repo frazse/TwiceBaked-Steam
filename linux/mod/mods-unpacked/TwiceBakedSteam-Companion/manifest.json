@@ -1,7 +1,7 @@
 {
   "name": "Companion",
   "namespace": "TwiceBakedSteam",
-  "version_number": "0.2.0",
+  "version_number": "0.2.1",
   "description": "Read-only localhost telemetry for the TwiceBaked Steam companion; active only when launched with its wrapper.",
   "website_url": "https://github.com/frazse/TwiceBaked-Steam",
   "dependencies": [],

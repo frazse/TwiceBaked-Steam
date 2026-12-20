@@ -11,6 +11,8 @@ extends Node
 const PUSH_INTERVAL := 0.25
 const PROTOCOL_VERSION := 1
 const MAX_SHOWN_WEAPONS := 6
+const MAX_ITEM_TYPES := 128
+const ICON_BUDGET := 12
 
 var _udp := PacketPeerUDP.new()
 var _token := ""
@@ -18,6 +20,7 @@ var _accum := 0.0
 var _was_in_combat := false
 var _icon_cache := {}
 var _icon_sent := {}
+var _icon_budget := 0
 
 func _ready() -> void:
 	pause_mode = Node.PAUSE_MODE_PROCESS
@@ -41,6 +44,7 @@ func _process(delta: float) -> void:
 		return
 	_was_in_combat = in_combat
 	_accum = 0.0
+	_icon_budget = ICON_BUDGET
 	var snapshot := _snapshot()
 	snapshot["token"] = _token
 	var payload := to_json(snapshot).to_utf8()
@@ -67,6 +71,7 @@ func _snapshot() -> Dictionary:
 	_add_health(state, run_data, scene, scene_name, p)
 	_add_weapons(state, run_data, p)
 	_add_stats(state, p)
+	_add_items(state, run_data, p)
 	return state
 
 func _scene_kind(n: String) -> String:
@@ -149,6 +154,36 @@ func _add_weapons(state: Dictionary, run_data, p: int) -> void:
 	var keys = _autoload("Keys")
 	if keys:
 		state["weapon_slots"] = int(_call_or(run_data, "get_player_effect", [_get_or(keys, "weapon_slot_hash", 0), p], 6))
+
+# Owned items, grouped by identity and tier. No game resources are distributed.
+func _add_items(state: Dictionary, run_data, p: int) -> void:
+	var items = _call_or(run_data, "get_player_items_ref", [p], null)
+	if not (items is Array):
+		return
+	var shown := []
+	var indices := {}
+	for item in items:
+		if item == null:
+			continue
+		var raw_id := str(_get_or(item, "my_id", _get_or(item, "name", "Item")))
+		var label := tr(str(_get_or(item, "name", raw_id))).substr(0, 80)
+		var tier := int(_get_or(item, "tier", 0))
+		var tex = _get_or(item, "icon", null)
+		if not (tex is Texture):
+			tex = _get_or(item, "small_icon", null)
+		var key := raw_id + ":" + str(tier) + ":" + (tex.resource_path if tex is Texture else "")
+		if indices.has(key):
+			var entry: Dictionary = shown[int(indices[key])]
+			entry["count"] = int(entry["count"]) + 1
+			continue
+		if shown.size() >= MAX_ITEM_TYPES:
+			state["items_truncated"] = true
+			continue
+		indices[key] = shown.size()
+		shown.append({"label": label, "icon": _send_icon(tex, raw_id), "tier": tier,
+			"color": _tier_color(tier), "count": 1})
+	state["items"] = shown
+	state["item_count"] = items.size()
 
 # Inventory slot background, as ItemService.change_inventory_element_stylebox_from_tier.
 # Common weapons have no tier color; "" tells the panel to use its neutral slot.
@@ -293,7 +328,9 @@ func _send_icon(tex, fallback_id: String) -> String:
 		return ""
 	var key := "%x" % hash(id)
 	if not _icon_cache.has(key):
-		if _icon_cache.size() >= 256:
+		if _icon_budget <= 0:
+			return key
+		if _icon_cache.size() >= 512:
 			_icon_cache.clear()
 			_icon_sent.clear()
 		var img: Image = tex.get_data()
@@ -311,12 +348,13 @@ func _send_icon(tex, fallback_id: String) -> String:
 			img.resize(max(1, int(dims.x * ratio)), max(1, int(dims.y * ratio)), Image.INTERPOLATE_NEAREST)
 		_icon_cache[key] = Marshalls.raw_to_base64(img.save_png_to_buffer())
 	var now := OS.get_ticks_msec()
-	if not _icon_sent.has(key) or now - int(_icon_sent[key]) >= 5000:
+	if _icon_budget > 0 and (not _icon_sent.has(key) or now - int(_icon_sent[key]) >= 5000):
 		var message := {"v": PROTOCOL_VERSION, "token": _token, "scene": "icon", "id": key, "png": _icon_cache[key]}
 		var bytes := to_json(message).to_utf8()
 		if bytes.size() <= 60000:
-			_udp.put_packet(bytes)
-			_icon_sent[key] = now
+			_icon_budget -= 1
+			if _udp.put_packet(bytes) == OK:
+				_icon_sent[key] = now
 	return key
 
 # --- defensive helpers ---------------------------------------------------------------

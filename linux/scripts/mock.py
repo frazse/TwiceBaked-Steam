@@ -15,6 +15,7 @@ for tick in range(120):
     ]]
     state = {"v":1,"token":token,"scene":"run","wave_label":"WAVE 4","wave_time_left":max(0,30-tick//4),
              "hp":25-tick%17,"max_hp":25,"weapons":[{"label":"Demo weapon","tier":1}],
-             "primary":rows,"secondary":[[],[]]}
+             "primary":rows,"secondary":[[],[]],
+             "items":[{"label":f"Demo {i+1}","tier":i%4,"count":1+i%3} for i in range(30)],"item_count":60}
     sock.sendto(json.dumps(state).encode(),("127.0.0.1",a.port))
     time.sleep(.25)

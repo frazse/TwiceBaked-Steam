@@ -17,6 +17,7 @@ UNIT
 # Unit is supplied by the actual game; only inject this dependency in the test copy.
 sed '1a const Unit = preload("res://unit_stub.gd")' \
     "$here/mod/mods-unpacked/TwiceBakedSteam-Companion/companion.gd" > "$stage/companion.gd"
+cp "$here/mod/mods-unpacked/TwiceBakedSteam-Companion/inventory.gd" "$stage/inventory.gd"
 cat > "$stage/test.gd" <<'TEST'
 extends SceneTree
 
@@ -47,6 +48,20 @@ func _test():
 		push_error("Wrong weapon tier")
 		quit(1)
 		return
+	var item_script = load("res://inventory.gd")
+	if item_script == null or not item_script.can_instance():
+		push_error("Inventory did not parse")
+		quit(1)
+		return
+	var collector = item_script.new()
+	get_root().add_child(collector)
+	var items = [{"my_id":"a","name":"A","tier":1},{"my_id":"a","name":"A","tier":1},{"my_id":"b","name":"B","tier":2}]
+	var packet = collector.collect_items(items, {})
+	if packet.get("item_count") != 3 or packet["items"].size() != 2 or packet["items"][0]["count"] != 2:
+		push_error("Inventory grouping failed")
+		quit(1)
+		return
+	collector.queue_free()
 	mod.queue_free()
 	print("TwiceBaked Godot 3 smoke test passed")
 	quit(0)

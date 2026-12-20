@@ -84,6 +84,8 @@ public:
                     if(icons_.size()>=512 && !icons_.contains(id)) icons_.clear();
                     icons_.insert(id,img);
                     changed=true;
+                } else if(parsed.value("scene").toString()=="inventory") {
+                    inventory_=parsed; inventoryAge_.restart(); changed=true;
                 } else {
                     if(!age_.isValid()) std::fprintf(stderr,"Connected to Brotato telemetry\n");
                     state_=parsed; age_.restart(); changed=true;
@@ -96,6 +98,9 @@ public:
             if (age_.isValid() && age_.elapsed()>2500) {
                 state_={}; age_.invalidate(); update();
             }
+            if(inventoryAge_.isValid() && inventoryAge_.elapsed()>3500) {
+                inventory_={}; inventoryAge_.invalidate(); update();
+            }
         });
         timer->start(300);
     }
@@ -104,8 +109,8 @@ public:
         QJsonArray items;
         for(int i=0;i<30;++i)
             items.append(QJsonObject{{"label",QString("Item %1").arg(i)},{"icon","sample"},{"tier",i%4},{"count",2}});
-        state_.insert("items",items);
-        state_.insert("item_count",60);
+        inventory_.insert("items",items);
+        inventory_.insert("item_count",60);
         icons_.insert("sample",sample);
         viewMode_=2;
         if(grab().isNull() || nextPage_.isEmpty()) return false;
@@ -190,7 +195,7 @@ protected:
         card(p,itemTab_,viewMode_==2?active:idle,7);
         text(p,primaryTab_,"Primary",21,bright,true,Qt::AlignHCenter);
         text(p,secondaryTab_,"Secondary",21,bright,true,Qt::AlignHCenter);
-        text(p,itemTab_,QString("Items %1").arg(state_.value("item_count").toInt()),21,bright,true,Qt::AlignHCenter);
+        text(p,itemTab_,QString("Items %1").arg(inventory_.value("item_count").toInt()),21,bright,true,Qt::AlignHCenter);
         if(viewMode_==2) {drawItems(p,margin,inner,h,bright,muted);return;}
         auto columns=state_.value(viewMode_==1?"secondary":"primary").toArray();
         QJsonArray rows[2];
@@ -232,10 +237,10 @@ protected:
 
 private:
     void drawItems(QPainter &p,qreal margin,qreal inner,qreal h,const QColor &bright,const QColor &muted) {
-        auto items=state_.value("items").toArray();
+        auto items=inventory_.value("items").toArray();
         if(items.isEmpty()) {
             itemPage_=0;
-            text(p,QRectF(margin,315,inner,h-340),state_.contains("items")?"No items yet":"Waiting for item data",24,muted,false,Qt::AlignHCenter);
+            text(p,QRectF(margin,315,inner,h-340),inventory_.contains("items")?"No items yet":"Waiting for item data",24,muted,false,Qt::AlignHCenter);
             return;
         }
         constexpr int cols=6, rows=4, pageSize=cols*rows;
@@ -272,7 +277,7 @@ private:
             if(itemPage_+1<pages) nextPage_=next;
             text(p,QRectF(prev.right(),h-49,inner*.44,35),QString("%1 / %2").arg(itemPage_+1).arg(pages),18,bright,true,Qt::AlignHCenter);
         }
-        if(state_.value("items_truncated").toBool())
+        if(inventory_.value("items_truncated").toBool())
             text(p,QRectF(margin,bottom-1,inner,13),"Inventory display limited",12,muted,false,Qt::AlignHCenter);
     }
     qreal scale() const { return std::max(qreal(.1),std::min(width()/640.0,height()/640.0)); }
@@ -294,7 +299,7 @@ private:
         p.setRenderHint(QPainter::SmoothPixmapTransform,false);
         p.drawImage(target,image);
     }
-    QString token_; QUdpSocket sock_; QElapsedTimer age_; QJsonObject state_;
+    QString token_; QUdpSocket sock_; QElapsedTimer age_; QJsonObject state_,inventory_; QElapsedTimer inventoryAge_;
     QHash<QString,QImage> icons_; QRectF primaryTab_,secondaryTab_,itemTab_,previousPage_,nextPage_; int viewMode_=0,itemPage_=0;
 };
 

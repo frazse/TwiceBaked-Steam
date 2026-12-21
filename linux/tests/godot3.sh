@@ -17,6 +17,7 @@ UNIT
 # Unit is supplied by the actual game; only inject this dependency in the test copy.
 sed '1a const Unit = preload("res://unit_stub.gd")' \
     "$here/mod/mods-unpacked/TwiceBakedSteam-Companion/companion.gd" > "$stage/companion.gd"
+cp "$here/mod/mods-unpacked/TwiceBakedSteam-Companion/inventory.gd" "$stage/inventory.gd"
 cat > "$stage/test.gd" <<'TEST'
 extends SceneTree
 
@@ -24,6 +25,9 @@ class RunDataMock:
 	extends Reference
 	func get_player_weapons_ref(_p):
 		return [{"my_id": "weapon", "name": "Weapon", "tier": 1}]
+
+	func get_player_items_ref(_p):
+		return [{"my_id":"a", "name":"A", "tier":0}, {"my_id":"a", "name":"A", "tier":0}, {"my_id":"b", "name":"B", "tier":2}]
 
 func _init():
 	call_deferred("_test")
@@ -47,6 +51,24 @@ func _test():
 		push_error("Wrong weapon tier")
 		quit(1)
 		return
+	var item_script = load("res://inventory.gd")
+	if item_script == null or not item_script.can_instance():
+		push_error("Inventory collector failed to parse")
+		quit(1)
+		return
+	var collector = item_script.new()
+	get_root().add_child(collector)
+	var owned = collector._find_items(run_data, {}, 0)
+	if owned == null or owned.size() != 3:
+		push_error("Inventory accessor failed")
+		quit(1)
+		return
+	var grouped = collector._group_items(owned)
+	if grouped["rows"].size() != 2 or grouped["rows"][0]["count"] != 2:
+		push_error("Inventory grouping failed")
+		quit(1)
+		return
+	collector.queue_free()
 	mod.queue_free()
 	print("TwiceBaked Godot 3 smoke test passed")
 	quit(0)

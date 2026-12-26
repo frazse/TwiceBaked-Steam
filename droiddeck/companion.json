@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "twicebaked-steam",
+  "name": "TwiceBaked",
+  "version": "0.1.1",
+  "author": "frazse, minic00pers",
+  "description": "Health, wave timer, weapons, stats and items from Brotato on the bottom screen.",
+  "games": [{ "steam": 1942280 }],
+  "page": "page/index.html",
+  "link": { "listen": "tcp://127.0.0.1:19428", "framing": "lines", "token": true },
+  "install": {
+    "files": [
+      { "from": "game/override.cfg", "to": "override.cfg" },
+      { "from": "game/twicebaked", "to": "twicebaked" }
+    ]
+  },
+  "permissions": []
+}

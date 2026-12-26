@@ -3,6 +3,9 @@ extends Node
 const INTERVAL = 1.0
 const LIMIT = 128
 const ICONS_PER_TICK = 4
+# Set before _ready() to send over DroidDeck's companion link instead of UDP.
+var link = null
+var _sent = {}
 var _udp = PacketPeerUDP.new()
 var _token = ""
 var _elapsed = 0.0
@@ -14,6 +17,9 @@ var _last_count = -1
 
 func _ready():
 	pause_mode = Node.PAUSE_MODE_PROCESS
+	if link != null:
+		link.connect("opened", self, "_on_link_opened")
+		return
 	_token = OS.get_environment("TWICEBAKED_TOKEN")
 	var port = int(OS.get_environment("TWICEBAKED_PORT"))
 	if port < 1024 or port > 65535 or _token.empty() or _udp.set_dest_address("127.0.0.1", port) != OK:
@@ -21,7 +27,13 @@ func _ready():
 		return
 	print("TwiceBaked Items: independent collector enabled")
 
+func _on_link_opened():
+	_sent.clear()
+	_elapsed = INTERVAL
+
 func _process(delta):
+	if link != null and not link.is_open():
+		return
 	_elapsed += delta
 	if _elapsed < INTERVAL:
 		return
@@ -50,7 +62,17 @@ func _process(delta):
 	_send({"scene":"items", "items":rows, "item_count":inventory.size(),
 		"items_truncated":entries["truncated"]})
 	var images = entries["images"]
-	if not images.empty():
+	if link != null:
+		var budget = ICONS_PER_TICK * 2
+		for image in images:
+			if budget == 0:
+				break
+			if _sent.has(image["id"]):
+				continue
+			_send_icon(image["id"], image["texture"])
+			_sent[image["id"]] = true
+			budget -= 1
+	elif not images.empty():
 		# Rotate through items; a large inventory cannot monopolize the game thread.
 		_cursor = _cursor % images.size()
 		for i in range(min(ICONS_PER_TICK, images.size())):
@@ -160,6 +182,9 @@ func _get_or(obj, prop, fallback):
 
 func _send(message):
 	message["v"] = 1
+	if link != null:
+		link.send(message)
+		return
 	message["token"] = _token
 	var bytes = to_json(message).to_utf8()
 	if bytes.size() <= 60000:

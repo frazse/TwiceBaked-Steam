@@ -12,6 +12,8 @@ const PUSH_INTERVAL := 0.25
 const PROTOCOL_VERSION := 1
 const MAX_SHOWN_WEAPONS := 6
 
+# Set before _ready() to send over DroidDeck's companion link instead of UDP.
+var link = null
 var _udp := PacketPeerUDP.new()
 var _token := ""
 var _accum := 0.0
@@ -21,6 +23,9 @@ var _icon_sent := {}
 
 func _ready() -> void:
 	pause_mode = Node.PAUSE_MODE_PROCESS
+	if link != null:
+		link.connect("opened", self, "_on_link_opened")
+		return
 	_token = OS.get_environment("TWICEBAKED_TOKEN")
 	var port := int(OS.get_environment("TWICEBAKED_PORT"))
 	if port < 1024 or port > 65535 or _token.empty():
@@ -32,7 +37,24 @@ func _ready() -> void:
 		return
 	print("TwiceBaked Steam: telemetry enabled")
 
+# A new page has no icons yet.
+func _on_link_opened() -> void:
+	_icon_sent.clear()
+	_accum = PUSH_INTERVAL
+
+func _put(message: Dictionary) -> bool:
+	if link != null:
+		return link.send(message)
+	message["token"] = _token
+	var bytes := to_json(message).to_utf8()
+	if bytes.size() > 60000:
+		return false
+	_udp.put_packet(bytes)
+	return true
+
 func _process(delta: float) -> void:
+	if link != null and not link.is_open():
+		return
 	_accum += delta
 	# Push right away when a wave starts or ends: the touch sticks switch on and off on it.
 	var scene := get_tree().current_scene
@@ -41,11 +63,7 @@ func _process(delta: float) -> void:
 		return
 	_was_in_combat = in_combat
 	_accum = 0.0
-	var snapshot := _snapshot()
-	snapshot["token"] = _token
-	var payload := to_json(snapshot).to_utf8()
-	if payload.size() <= 60000:
-		_udp.put_packet(payload)
+	_put(_snapshot())
 
 func _snapshot() -> Dictionary:
 	var scene := get_tree().current_scene
@@ -311,11 +329,9 @@ func _send_icon(tex, fallback_id: String) -> String:
 			img.resize(max(1, int(dims.x * ratio)), max(1, int(dims.y * ratio)), Image.INTERPOLATE_NEAREST)
 		_icon_cache[key] = Marshalls.raw_to_base64(img.save_png_to_buffer())
 	var now := OS.get_ticks_msec()
-	if not _icon_sent.has(key) or now - int(_icon_sent[key]) >= 5000:
-		var message := {"v": PROTOCOL_VERSION, "token": _token, "scene": "icon", "id": key, "png": _icon_cache[key]}
-		var bytes := to_json(message).to_utf8()
-		if bytes.size() <= 60000:
-			_udp.put_packet(bytes)
+	# UDP may drop an icon, so it is repeated; the link delivers each one once.
+	if not _icon_sent.has(key) or (link == null and now - int(_icon_sent[key]) >= 5000):
+		if _put({"v": PROTOCOL_VERSION, "scene": "icon", "id": key, "png": _icon_cache[key]}):
 			_icon_sent[key] = now
 	return key
 
